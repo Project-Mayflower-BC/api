@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+.env.*
+*.json.recording
+data/
+# Recordings contain usernames and reconnect tokens: never commit them.
+colonist-*.json

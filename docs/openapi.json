@@ -1,0 +1,697 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Mayflower API",
+    "description": "Upload a Colonist Collector recording; get an opening review from the Mayflower engine.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reviews": {
+      "post": {
+        "summary": "Review the opening of an uploaded recording",
+        "operationId": "create_review_api_v1_reviews_post",
+        "parameters": [
+          {
+            "name": "seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 5,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Seat to review. Default: the player who recorded the game.",
+              "title": "Seat"
+            },
+            "description": "Seat to review. Default: the player who recorded the game."
+          },
+          {
+            "name": "budget",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 120,
+              "minimum": 0.5,
+              "description": "Seconds of rollout time for the whole opening.",
+              "default": 20.0,
+              "title": "Budget"
+            },
+            "description": "Seconds of rollout time for the whole opening."
+          },
+          {
+            "name": "candidates",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 2,
+              "description": "Corners evaluated per placement, besides the one played.",
+              "default": 8,
+              "title": "Candidates"
+            },
+            "description": "Corners evaluated per placement, besides the one played."
+          },
+          {
+            "name": "seed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "Seed for the rollouts (same seed, same time budget: similar results).",
+              "default": 0,
+              "title": "Seed"
+            },
+            "description": "Seed for the rollouts (same seed, same time budget: similar results)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_review_api_v1_reviews_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Review"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/reviews/{review_id}": {
+      "get": {
+        "summary": "Fetch a finished review",
+        "operationId": "get_review_api_v1_reviews__review_id__get",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Review"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Body_create_review_api_v1_reviews_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A Colonist Collector export (.json)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_create_review_api_v1_reviews_post"
+      },
+      "Candidate": {
+        "properties": {
+          "vertexId": {
+            "type": "integer",
+            "title": "Vertexid"
+          },
+          "cornerId": {
+            "type": "integer",
+            "title": "Cornerid"
+          },
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "winProbability": {
+            "type": "number",
+            "title": "Winprobability"
+          },
+          "winProbabilityLow": {
+            "type": "number",
+            "title": "Winprobabilitylow"
+          },
+          "winProbabilityHigh": {
+            "type": "number",
+            "title": "Winprobabilityhigh"
+          },
+          "rollouts": {
+            "type": "integer",
+            "title": "Rollouts"
+          },
+          "deltaEV": {
+            "type": "number",
+            "title": "Deltaev"
+          },
+          "grade": {
+            "type": "string",
+            "enum": [
+              "best",
+              "good",
+              "inaccuracy"
+            ],
+            "title": "Grade"
+          },
+          "isAboutEqual": {
+            "type": "boolean",
+            "title": "Isaboutequal"
+          },
+          "annotation": {
+            "type": "string",
+            "title": "Annotation"
+          },
+          "production": {
+            "$ref": "#/components/schemas/Production"
+          },
+          "chosen": {
+            "type": "boolean",
+            "title": "Chosen",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "vertexId",
+          "cornerId",
+          "rank",
+          "winProbability",
+          "winProbabilityLow",
+          "winProbabilityHigh",
+          "rollouts",
+          "deltaEV",
+          "grade",
+          "isAboutEqual",
+          "annotation",
+          "production"
+        ],
+        "title": "Candidate"
+      },
+      "ErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorBody"
+      },
+      "Evaluation": {
+        "properties": {
+          "winProbability": {
+            "type": "number",
+            "title": "Winprobability"
+          },
+          "deltaEV": {
+            "type": "number",
+            "title": "Deltaev"
+          },
+          "moveGrade": {
+            "type": "string",
+            "enum": [
+              "best",
+              "good",
+              "inaccuracy",
+              "mistake",
+              "blunder"
+            ],
+            "title": "Movegrade"
+          },
+          "adviceSummary": {
+            "type": "string",
+            "title": "Advicesummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "winProbability",
+          "deltaEV",
+          "moveGrade",
+          "adviceSummary"
+        ],
+        "title": "Evaluation",
+        "description": "Same shape as the web's `EvaluationMetadata`."
+      },
+      "EvaluatorInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "budgetSeconds": {
+            "type": "number",
+            "title": "Budgetseconds"
+          },
+          "candidatesPerPlacement": {
+            "type": "integer",
+            "title": "Candidatesperplacement"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "budgetSeconds",
+          "candidatesPerPlacement"
+        ],
+        "title": "EvaluatorInfo"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "engineCatan": {
+            "type": "boolean",
+            "title": "Enginecatan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "version",
+          "engineCatan"
+        ],
+        "title": "Health"
+      },
+      "PlacementReview": {
+        "properties": {
+          "order": {
+            "type": "integer",
+            "title": "Order"
+          },
+          "seat": {
+            "type": "integer",
+            "title": "Seat"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "red",
+              "blue",
+              "orange",
+              "white"
+            ],
+            "title": "Color"
+          },
+          "playerName": {
+            "type": "string",
+            "title": "Playername"
+          },
+          "chosenVertexId": {
+            "type": "integer",
+            "title": "Chosenvertexid"
+          },
+          "bestVertexId": {
+            "type": "integer",
+            "title": "Bestvertexid"
+          },
+          "evaluation": {
+            "$ref": "#/components/schemas/Evaluation"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "type": "array",
+            "title": "Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order",
+          "seat",
+          "color",
+          "playerName",
+          "chosenVertexId",
+          "bestVertexId",
+          "evaluation",
+          "candidates"
+        ],
+        "title": "PlacementReview"
+      },
+      "PlayerInfo": {
+        "properties": {
+          "seat": {
+            "type": "integer",
+            "title": "Seat"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "red",
+              "blue",
+              "orange",
+              "white"
+            ],
+            "title": "Color"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "isRecordingPlayer": {
+            "type": "boolean",
+            "title": "Isrecordingplayer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seat",
+          "color",
+          "name",
+          "isRecordingPlayer"
+        ],
+        "title": "PlayerInfo"
+      },
+      "Production": {
+        "properties": {
+          "pips": {
+            "type": "integer",
+            "title": "Pips"
+          },
+          "resources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pips",
+          "resources"
+        ],
+        "title": "Production"
+      },
+      "ReplayInfo": {
+        "properties": {
+          "engineMoves": {
+            "type": "integer",
+            "title": "Enginemoves"
+          },
+          "winnerSeat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winnerseat"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "engineMoves",
+          "winnerSeat",
+          "issues",
+          "notes"
+        ],
+        "title": "ReplayInfo"
+      },
+      "ReplayIssue": {
+        "properties": {
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "severity",
+          "text"
+        ],
+        "title": "ReplayIssue"
+      },
+      "Review": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "complete",
+            "title": "Status"
+          },
+          "schemaVersion": {
+            "type": "string",
+            "const": "v1",
+            "title": "Schemaversion",
+            "default": "v1"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          },
+          "evaluator": {
+            "$ref": "#/components/schemas/EvaluatorInfo"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerInfo"
+            },
+            "type": "array",
+            "title": "Players"
+          },
+          "replay": {
+            "$ref": "#/components/schemas/ReplayInfo"
+          },
+          "openingReview": {
+            "items": {
+              "$ref": "#/components/schemas/PlacementReview"
+            },
+            "type": "array",
+            "title": "Openingreview"
+          },
+          "elapsedSeconds": {
+            "type": "number",
+            "title": "Elapsedseconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "source",
+          "createdAt",
+          "evaluator",
+          "players",
+          "replay",
+          "openingReview",
+          "elapsedSeconds"
+        ],
+        "title": "Review"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}
