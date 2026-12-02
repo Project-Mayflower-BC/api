@@ -3,13 +3,14 @@
 Pipeline: recording JSON -> engine replay (every move checked by the Catan
 rules) -> for each of the recording player's two setup settlements, score the
 legal corners with an evaluator -> rank, grade and explain.
+
+The two halves are separate (`replay_recording`, `review_opening`) so the job
+runner can save the replay before the slow review starts.
 """
 
 from __future__ import annotations
 
 import time
-import uuid
-from datetime import datetime, timezone
 from typing import Sequence
 
 from mayflower_engine.games.catan import CatanGame
@@ -19,10 +20,8 @@ from mayflower_engine.replay.replayer import ReplayResult, replay
 
 from .evaluators import Estimate, MonteCarloEvaluator, OpeningEvaluator
 from .evaluators.heuristic import production, shortlist_score
-from .ids import color_name, corner_to_vertex_id
-from .schemas import (
-    Candidate, Evaluation, EvaluatorInfo, PlacementReview, PlayerInfo, Production, ReplayInfo, ReplayIssue, Review,
-)
+from .ids import corner_to_vertex_id, seat_colors, snapshot
+from .schemas import Candidate, Evaluation, EvaluatorInfo, OpeningReview, PlacementReview, PlayerInfo, Production
 
 GAME = CatanGame()
 CLOSE_CALL = 0.03  # a gap smaller than this (win probability) is never worse than "good"
@@ -33,6 +32,9 @@ class ReviewError(Exception):
     def __init__(self, code: str, message: str, status: int = 422) -> None:
         super().__init__(message)
         self.code, self.message, self.status = code, message, status
+
+    def __reduce__(self):  # so it survives the trip back from the worker process
+        return (ReviewError, (self.code, self.message, self.status))
 
 
 def _pct(x: float) -> str:
@@ -135,24 +137,51 @@ def setup_decisions(result: ReplayResult, seat: int) -> list[tuple]:
     return out
 
 
-def build_review(
-    recording: dict, source: str, *, seat: int | None = None, budget: float = 20.0, top_k: int = 8, seed: int = 0,
-    evaluator: OpeningEvaluator | None = None,
-) -> Review:
-    started = time.perf_counter()
+def check_upload(recording: dict, seat: int | None) -> None:
+    """Cheap checks done before queueing, so an unusable upload fails at once instead of in the worker."""
+    try:
+        snap = snapshot(recording)
+        play_order = snap["playOrder"]
+    except (KeyError, TypeError, ValueError) as e:
+        raise ReviewError("unreadable_recording", f"no usable board snapshot: {e}") from e
+    if seat is None:
+        if snap.get("playerColor") not in play_order:
+            raise ReviewError("no_recording_player", "this recording doesn't say which player recorded it; pass ?seat=")
+    elif not 0 <= seat < len(play_order):
+        raise ReviewError("bad_seat", f"seat must be 0..{len(play_order) - 1}")
+
+
+def replay_recording(recording: dict, source: str) -> tuple[GameRecord, ReplayResult]:
+    """Parse the recording and replay it through the Catan rules."""
     try:
         record: GameRecord = parse(recording, source)
     except Exception as e:  # LoadError and malformed payloads alike
         raise ReviewError("unreadable_recording", f"{type(e).__name__}: {e}") from e
-    n_players = len(record.names)
+    return record, replay(record)
+
+
+def players(record: GameRecord) -> list[PlayerInfo]:
+    colors = seat_colors(list(record.colors))
+    return [PlayerInfo(seat=s, color=colors[s], name=record.names[s],  # type: ignore[arg-type]
+                       is_recording_player=(s == record.me)) for s in range(len(record.names))]
+
+
+def resolve_seat(record: GameRecord, seat: int | None) -> int:
     if seat is None:
         seat = record.me
     if seat is None:
         raise ReviewError("no_recording_player", "this recording doesn't say which player recorded it; pass ?seat=")
-    if not 0 <= seat < n_players:
-        raise ReviewError("bad_seat", f"seat must be 0..{n_players - 1}")
+    if not 0 <= seat < len(record.names):
+        raise ReviewError("bad_seat", f"seat must be 0..{len(record.names) - 1}")
+    return seat
 
-    result = replay(record)
+
+def review_opening(
+    recording: dict, record: GameRecord, result: ReplayResult, *, seat: int | None = None, budget: float = 20.0,
+    top_k: int = 8, seed: int = 0, evaluator: OpeningEvaluator | None = None,
+) -> OpeningReview:
+    started = time.perf_counter()
+    seat = resolve_seat(record, seat)
     try:
         vertex_of = corner_to_vertex_id(recording)
     except (KeyError, ValueError) as e:
@@ -160,26 +189,19 @@ def build_review(
 
     evaluator = evaluator or MonteCarloEvaluator(seed=seed)
     decisions = setup_decisions(result, seat)
-    notes = list(record.warnings)
+    notes: list[str] = []
     placements: list[PlacementReview] = []
     if not decisions:
         notes.append("No setup placements by this player were found (capture may have started after setup), so there is no opening review.")
     for order, (before, corner) in enumerate(decisions, start=1):
         placements.append(review_placement(
-            order=order, seat=seat, color=color_name(record.colors[seat], seat), name=record.names[seat], state=before,
+            order=order, seat=seat, color=seat_colors(list(record.colors))[seat], name=record.names[seat], state=before,
             chosen_corner=corner, vertex_of=vertex_of, evaluator=evaluator, budget=budget / len(decisions), top_k=top_k,
         ))
 
-    return Review(
-        id=uuid.uuid4().hex[:12], status="complete", source=source,
-        created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    return OpeningReview(
+        seat=seat,
         evaluator=EvaluatorInfo(name=evaluator.name, description=evaluator.description, budget_seconds=budget,
                                 candidates_per_placement=top_k),
-        players=[PlayerInfo(seat=s, color=color_name(record.colors[s], s), name=record.names[s],  # type: ignore[arg-type]
-                            is_recording_player=(s == record.me)) for s in range(n_players)],
-        replay=ReplayInfo(
-            engine_moves=len(result.steps), winner_seat=result.final.winner,
-            issues=[ReplayIssue(severity=i.severity, text=str(i)) for i in result.issues], notes=notes,
-        ),
-        opening_review=placements, elapsed_seconds=round(time.perf_counter() - started, 2),
+        opening_review=placements, notes=notes, elapsed_seconds=round(time.perf_counter() - started, 2),
     )

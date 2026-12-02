@@ -18,43 +18,67 @@ mayflower/
 ```
 uv sync
 uv run pytest
-uv run uvicorn mayflower_api.main:app --reload --port 8000     # docs at http://127.0.0.1:8000/docs
+uv run uvicorn --factory mayflower_api.main:create_app --reload --port 8000     # docs at http://127.0.0.1:8000/docs
 ```
 
 Config (environment variables): `MAYFLOWER_CORS_ORIGINS` (default: Vite dev server on :5173),
-`MAYFLOWER_DATA_DIR` (also save reviews as JSON files; default: memory only), `MAYFLOWER_MAX_UPLOAD_MB` (default 50).
+`MAYFLOWER_DATA_DIR` (where saved matches go; default `./data`, empty string = memory only), `MAYFLOWER_MAX_UPLOAD_MB` (default 50),
+`MAYFLOWER_INLINE_JOBS=1` (run each job inside the upload request; the tests do this).
 `MAYFLOWER_ENGINE_DIR` points the tests at the engine repo if it isn't at `../engine`.
+
+## How it fits together
+
+```
+web --POST /matches (file)--> API: cheap checks -> save upload -> queue -> 202 {id, status: "queued"}
+web --GET /matches/{id}?after=<revision> (long poll)--> waits on the server until the match changes
+worker: engine replay -> frames saved -> [full analysis: opening review + win chances] -> upload deleted
+```
+
+Two modes, picked at upload with `?analysis=`:
+
+- `replay`: queued -> replaying -> complete. Board and moves only, about a second.
+- `full` (default): queued -> replaying -> reviewing (frames ready) -> complete. Adds the opening review and a
+  `winChance` per seat on every frame (the frames file is rewritten, so fetch the frames again on complete).
+
+Polling: `GET /matches/{id}?after=<revision>` holds the request (up to `wait`, default 25 s) until the match's `revision`
+goes past the one you have, or the match finishes. A whole full analysis is a handful of requests.
+
+Win chances (`winprob.py`) are a placeholder until the bot evaluates positions: a softmax over public features
+(points, production, cards, development cards, knights, road, harbors) with weights fitted on engine self-play by
+`uv run --with numpy python scripts/fit_winprob.py`. The fit and its held-out scores are in `winprob_weights.json`.
+
+The engine is the only thing that reads recordings: the web draws the board and frames the API returns.
+
+**Privacy:** there are no accounts yet, so nothing lists matches. A match is reachable only by its random id (its link);
+the web keeps the ids of games uploaded from that browser in localStorage. Listing comes back per user with profiles.
+The queue (`jobs.py`) is basic and in-process: one worker thread, heavy stages in one worker process.
+`JobRunner.submit` is the seam a real broker would replace. After a restart, matches that never started are
+re-queued and ones cut off mid-stage are marked `failed` (`interrupted`).
 
 ## Endpoints (v1)
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/api/v1/health` | Liveness, version, whether the Catan rules loaded |
-| POST | `/api/v1/reviews` | Multipart upload (`file`). Query: `seat`, `budget` (s, default 20), `candidates` (default 8), `seed`. Returns the review. |
-| GET | `/api/v1/reviews/{id}` | A finished review |
+| GET | `/api/v1/health` | Liveness, version, whether the Catan rules loaded, jobs waiting |
+| POST | `/api/v1/matches` | Multipart upload (`file`). Query: `analysis` (`replay` or `full`, default `full`), `seat`, `budget` (s, default 20), `candidates` (default 8), `seed`. Returns **202** and the queued match. |
+| GET | `/api/v1/matches/{id}` | Status, `revision`, `queuePosition`, players, board, replay issues, review, error. Long poll with `?after=<revision>`. |
+| GET | `/api/v1/matches/{id}/frames` | One frame per engine move (several MB raw, gzipped on the wire). 409 until `framesReady`. |
 
-Errors are `{"code", "message"}`: `invalid_json`, `not_a_collector_export`, `unreadable_recording`, `bad_seat`,
-`no_recording_player` (422); `too_large` (413); `busy` (503, one review runs at a time); `not_found` (404).
+Upload errors are `{"code", "message"}`: `invalid_json`, `not_a_collector_export`, `unreadable_recording`, `bad_seat`,
+`no_recording_player` (422); `too_large` (413). A job that fails later sets `status: "failed"` and
+`error: {stage, code, message}` (`stage` is `replay` or `review`; a failed review still has its frames).
 
 The full contract is in `docs/openapi.json` (regenerate: `uv run python -m mayflower_api.export_openapi docs/openapi.json`).
 
-From the web app:
-
-```ts
-const form = new FormData();
-form.append('file', file);                       // the File the user picked
-const res = await fetch('http://127.0.0.1:8000/api/v1/reviews?budget=20', { method: 'POST', body: form });
-const review = await res.json();                 // review.openingReview[i].candidates[j].vertexId ...
-```
-
 ## Contract notes for the web
 
-- Field names match `web/src/types/game.ts`: `evaluation` is an `EvaluationMetadata`, each candidate has the
+- **Every board id is Colonist's index:** hex `id` (`tileHexStates`), `vertexId` (`tileCornerStates`), `edgeId`
+  (`tileEdgeStates`). The board, frames and review share them, so review candidates draw straight onto a frame.
+- Frames are from the recording player's point of view: their `hand` is exact; opponents have `range` (`[low, high]` per
+  resource, in the `resources` order) instead.
+- Review fields match `web/src/types/game.ts`: `evaluation` is an `EvaluationMetadata`, each candidate has the
   `CandidatePlacement` fields (`vertexId`, `rank`, `winProbability`, `deltaEV`, `grade`, `isAboutEqual`, `annotation`) plus extras.
-- **`vertexId` is the Colonist corner index**, the same id `colonistAdapter.ts` uses for buildings.
-- `deltaEV` is win probability minus the best candidate's, so it is **0 or negative**. `ReviewView.tsx` prefixes a literal `+`,
-  which would print `+-3.0% EV`. Format the sign there.
-- Match a placement to the board by `order` (1 or 2) and `color`; draw candidates with `vertexId`.
+- `deltaEV` is win probability minus the best candidate's, so it is **0 or negative**. Format the sign; don't prefix `+`.
 
 ## What the baseline evaluator can and can't do
 
@@ -66,7 +90,6 @@ honestly (it never grades a move down on noise) but isn't yet useful advice. The
 
 ## Prototype shortcuts (and what replaces them)
 
-- Reviews run inside the request. NFR-05 says anything over 100 ms goes through a queue (Redis/Celery per the design doc).
-  The response already has `id` and `status`, so moving behind a worker means POST returns 202 + `queued`.
-- Reviews are stored in memory (optionally JSON files), not PostgreSQL. The uploaded recording is never stored.
+- The queue lives in the API process, one job at a time (not Redis/Celery as in the design doc).
+- Matches are JSON files in the data dir, not PostgreSQL. The uploaded recording is deleted once its job finishes.
 - Only the opening is reviewed. No Dockerfile yet (the path dependency on `../engine` needs a compose build context).

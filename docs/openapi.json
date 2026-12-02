@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Mayflower API",
-    "description": "Upload a Colonist Collector recording; get an opening review from the Mayflower engine.",
+    "description": "Upload a Colonist Collector recording; the Mayflower engine replays it and reviews the opening.",
     "version": "0.1.0"
   },
   "paths": {
@@ -24,11 +24,27 @@
         }
       }
     },
-    "/api/v1/reviews": {
+    "/api/v1/matches": {
       "post": {
-        "summary": "Review the opening of an uploaded recording",
-        "operationId": "create_review_api_v1_reviews_post",
+        "summary": "Upload a recording: it is queued for replay and an opening review",
+        "operationId": "create_match_api_v1_matches_post",
         "parameters": [
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "replay",
+                "full"
+              ],
+              "type": "string",
+              "description": "replay: board and moves only (about a second). full: also the opening review and win chances.",
+              "default": "full",
+              "title": "Analysis"
+            },
+            "description": "replay: board and moves only (about a second). full: also the opening review and win chances."
+          },
           {
             "name": "seat",
             "in": "query",
@@ -95,18 +111,18 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/Body_create_review_api_v1_reviews_post"
+                "$ref": "#/components/schemas/Body_create_match_api_v1_matches_post"
               }
             }
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Review"
+                  "$ref": "#/components/schemas/Match"
                 }
               }
             }
@@ -130,33 +146,56 @@
               }
             },
             "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
           }
         }
       }
     },
-    "/api/v1/reviews/{review_id}": {
+    "/api/v1/matches/{match_id}": {
       "get": {
-        "summary": "Fetch a finished review",
-        "operationId": "get_review_api_v1_reviews__review_id__get",
+        "summary": "A match's status, board and review. Long-poll it with ?after=<revision>",
+        "operationId": "get_match_api_v1_matches__match_id__get",
         "parameters": [
           {
-            "name": "review_id",
+            "name": "match_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Review Id"
+              "title": "Match Id"
             }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Long poll: answer once the match's revision is past this.",
+              "title": "After"
+            },
+            "description": "Long poll: answer once the match's revision is past this."
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 25,
+              "minimum": 0,
+              "description": "Seconds to wait for a change when `after` is given.",
+              "default": 25,
+              "title": "Wait"
+            },
+            "description": "Seconds to wait for a change when `after` is given."
           }
         ],
         "responses": {
@@ -165,7 +204,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Review"
+                  "$ref": "#/components/schemas/Match"
                 }
               }
             }
@@ -192,11 +231,122 @@
           }
         }
       }
+    },
+    "/api/v1/matches/{match_id}/frames": {
+      "get": {
+        "summary": "One frame per engine move, from the recording player's point of view",
+        "operationId": "get_frames_api_v1_matches__match_id__frames_get",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFrames"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
-      "Body_create_review_api_v1_reviews_post": {
+      "BoardInfo": {
+        "properties": {
+          "hexes": {
+            "items": {
+              "$ref": "#/components/schemas/HexInfo"
+            },
+            "type": "array",
+            "title": "Hexes"
+          },
+          "vertices": {
+            "items": {
+              "$ref": "#/components/schemas/VertexInfo"
+            },
+            "type": "array",
+            "title": "Vertices"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/EdgeInfo"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "ports": {
+            "items": {
+              "$ref": "#/components/schemas/PortInfo"
+            },
+            "type": "array",
+            "title": "Ports"
+          },
+          "robberHexId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Robberhexid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hexes",
+          "vertices",
+          "edges",
+          "ports",
+          "robberHexId"
+        ],
+        "title": "BoardInfo"
+      },
+      "Body_create_match_api_v1_matches_post": {
         "properties": {
           "file": {
             "type": "string",
@@ -209,7 +359,7 @@
         "required": [
           "file"
         ],
-        "title": "Body_create_review_api_v1_reviews_post"
+        "title": "Body_create_match_api_v1_matches_post"
       },
       "Candidate": {
         "properties": {
@@ -287,6 +437,82 @@
           "production"
         ],
         "title": "Candidate"
+      },
+      "ChatLine": {
+        "properties": {
+          "seat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seat",
+          "text"
+        ],
+        "title": "ChatLine"
+      },
+      "DevPlayed": {
+        "properties": {
+          "knight": {
+            "type": "integer",
+            "title": "Knight"
+          },
+          "roadBuilding": {
+            "type": "integer",
+            "title": "Roadbuilding"
+          },
+          "yearOfPlenty": {
+            "type": "integer",
+            "title": "Yearofplenty"
+          },
+          "monopoly": {
+            "type": "integer",
+            "title": "Monopoly"
+          }
+        },
+        "type": "object",
+        "required": [
+          "knight",
+          "roadBuilding",
+          "yearOfPlenty",
+          "monopoly"
+        ],
+        "title": "DevPlayed"
+      },
+      "EdgeInfo": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "v1": {
+            "type": "integer",
+            "title": "V1"
+          },
+          "v2": {
+            "type": "integer",
+            "title": "V2"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "v1",
+          "v2"
+        ],
+        "title": "EdgeInfo"
       },
       "ErrorBody": {
         "properties": {
@@ -370,6 +596,356 @@
         ],
         "title": "EvaluatorInfo"
       },
+      "Frame": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "seat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "phase": {
+            "type": "string",
+            "title": "Phase"
+          },
+          "turn": {
+            "type": "integer",
+            "title": "Turn"
+          },
+          "currentSeat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currentseat"
+          },
+          "dice": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dice"
+          },
+          "robberHexId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Robberhexid"
+          },
+          "buildings": {
+            "items": {
+              "$ref": "#/components/schemas/FrameBuilding"
+            },
+            "type": "array",
+            "title": "Buildings"
+          },
+          "roads": {
+            "items": {
+              "$ref": "#/components/schemas/FrameRoad"
+            },
+            "type": "array",
+            "title": "Roads"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/FramePlayer"
+            },
+            "type": "array",
+            "title": "Players"
+          },
+          "longestRoad": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longestroad"
+          },
+          "largestArmy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largestarmy"
+          },
+          "bank": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/FrameEvent"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "chat": {
+            "items": {
+              "$ref": "#/components/schemas/ChatLine"
+            },
+            "type": "array",
+            "title": "Chat"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner"
+          },
+          "winChance": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winchance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "seat",
+          "text",
+          "phase",
+          "turn",
+          "currentSeat",
+          "dice",
+          "robberHexId",
+          "buildings",
+          "roads",
+          "players",
+          "longestRoad",
+          "largestArmy",
+          "bank",
+          "events",
+          "chat",
+          "winner"
+        ],
+        "title": "Frame",
+        "description": "The game after `index` engine moves (frame 0 is the starting board)."
+      },
+      "FrameBuilding": {
+        "properties": {
+          "vertexId": {
+            "type": "integer",
+            "title": "Vertexid"
+          },
+          "owner": {
+            "type": "integer",
+            "title": "Owner"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "settlement",
+              "city"
+            ],
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vertexId",
+          "owner",
+          "type"
+        ],
+        "title": "FrameBuilding"
+      },
+      "FrameEvent": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "FrameEvent"
+      },
+      "FramePlayer": {
+        "properties": {
+          "seat": {
+            "type": "integer",
+            "title": "Seat"
+          },
+          "devPlayed": {
+            "$ref": "#/components/schemas/DevPlayed"
+          },
+          "cards": {
+            "type": "integer",
+            "title": "Cards"
+          },
+          "hand": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hand"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Range"
+          },
+          "devCards": {
+            "type": "integer",
+            "title": "Devcards"
+          },
+          "publicVp": {
+            "type": "integer",
+            "title": "Publicvp"
+          },
+          "vp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vp"
+          },
+          "knights": {
+            "type": "integer",
+            "title": "Knights"
+          },
+          "roadLength": {
+            "type": "integer",
+            "title": "Roadlength"
+          },
+          "roadsLeft": {
+            "type": "integer",
+            "title": "Roadsleft"
+          },
+          "settlementsLeft": {
+            "type": "integer",
+            "title": "Settlementsleft"
+          },
+          "citiesLeft": {
+            "type": "integer",
+            "title": "Citiesleft"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seat",
+          "devPlayed",
+          "cards",
+          "hand",
+          "range",
+          "devCards",
+          "publicVp",
+          "vp",
+          "knights",
+          "roadLength",
+          "roadsLeft",
+          "settlementsLeft",
+          "citiesLeft"
+        ],
+        "title": "FramePlayer"
+      },
+      "FrameRoad": {
+        "properties": {
+          "edgeId": {
+            "type": "integer",
+            "title": "Edgeid"
+          },
+          "owner": {
+            "type": "integer",
+            "title": "Owner"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edgeId",
+          "owner"
+        ],
+        "title": "FrameRoad"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -397,15 +973,322 @@
           "engineCatan": {
             "type": "boolean",
             "title": "Enginecatan"
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
           }
         },
         "type": "object",
         "required": [
           "status",
           "version",
-          "engineCatan"
+          "engineCatan",
+          "queued"
         ],
         "title": "Health"
+      },
+      "HexInfo": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "q": {
+            "type": "integer",
+            "title": "Q"
+          },
+          "r": {
+            "type": "integer",
+            "title": "R"
+          },
+          "resource": {
+            "type": "string",
+            "enum": [
+              "brick",
+              "wood",
+              "sheep",
+              "wheat",
+              "ore",
+              "desert"
+            ],
+            "title": "Resource"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "q",
+          "r",
+          "resource",
+          "number"
+        ],
+        "title": "HexInfo"
+      },
+      "Match": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "default": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "replaying",
+              "reviewing",
+              "complete",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "schemaVersion": {
+            "type": "string",
+            "const": "v1",
+            "title": "Schemaversion",
+            "default": "v1"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "title": "Updatedat"
+          },
+          "options": {
+            "$ref": "#/components/schemas/MatchOptions"
+          },
+          "queuePosition": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queueposition"
+          },
+          "framesReady": {
+            "type": "boolean",
+            "title": "Framesready",
+            "default": false
+          },
+          "frameCount": {
+            "type": "integer",
+            "title": "Framecount",
+            "default": 0
+          },
+          "recordingSeat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recordingseat"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerInfo"
+            },
+            "type": "array",
+            "title": "Players",
+            "default": []
+          },
+          "board": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoardInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplayInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "source",
+          "createdAt",
+          "updatedAt",
+          "options"
+        ],
+        "title": "Match",
+        "description": "A recording uploaded for replay and review. Poll it until `status` is complete or failed.\n\nreplay mode:   queued -> replaying -> complete\nfull analysis: queued -> replaying -> reviewing (frames ready) -> complete (frames now carry winChance)\nAny stage can end in failed. `revision` goes up on every change: pass it back as ?after= to wait for the next one."
+      },
+      "MatchFrames": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "resources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/Frame"
+            },
+            "type": "array",
+            "title": "Frames"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "resources",
+          "frames"
+        ],
+        "title": "MatchFrames"
+      },
+      "MatchOptions": {
+        "properties": {
+          "analysis": {
+            "type": "string",
+            "enum": [
+              "replay",
+              "full"
+            ],
+            "title": "Analysis",
+            "default": "full"
+          },
+          "seat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat"
+          },
+          "budget": {
+            "type": "number",
+            "title": "Budget",
+            "default": 20.0
+          },
+          "candidates": {
+            "type": "integer",
+            "title": "Candidates",
+            "default": 8
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "MatchOptions"
+      },
+      "OpeningReview": {
+        "properties": {
+          "seat": {
+            "type": "integer",
+            "title": "Seat"
+          },
+          "evaluator": {
+            "$ref": "#/components/schemas/EvaluatorInfo"
+          },
+          "openingReview": {
+            "items": {
+              "$ref": "#/components/schemas/PlacementReview"
+            },
+            "type": "array",
+            "title": "Openingreview"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "elapsedSeconds": {
+            "type": "number",
+            "title": "Elapsedseconds"
+          },
+          "winModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinModelInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "seat",
+          "evaluator",
+          "openingReview",
+          "notes",
+          "elapsedSeconds"
+        ],
+        "title": "OpeningReview"
       },
       "PlacementReview": {
         "properties": {
@@ -423,7 +1306,8 @@
               "red",
               "blue",
               "orange",
-              "white"
+              "white",
+              "black"
             ],
             "title": "Color"
           },
@@ -475,7 +1359,8 @@
               "red",
               "blue",
               "orange",
-              "white"
+              "white",
+              "black"
             ],
             "title": "Color"
           },
@@ -496,6 +1381,41 @@
           "isRecordingPlayer"
         ],
         "title": "PlayerInfo"
+      },
+      "PortInfo": {
+        "properties": {
+          "edgeId": {
+            "type": "integer",
+            "title": "Edgeid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "brick",
+              "wood",
+              "sheep",
+              "wheat",
+              "ore",
+              "generic"
+            ],
+            "title": "Type"
+          },
+          "ratio": {
+            "type": "integer",
+            "enum": [
+              2,
+              3
+            ],
+            "title": "Ratio"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edgeId",
+          "type",
+          "ratio"
+        ],
+        "title": "PortInfo"
       },
       "Production": {
         "properties": {
@@ -579,6 +1499,17 @@
           "text": {
             "type": "string",
             "title": "Text"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame"
           }
         },
         "type": "object",
@@ -588,69 +1519,32 @@
         ],
         "title": "ReplayIssue"
       },
-      "Review": {
+      "StageError": {
         "properties": {
-          "id": {
+          "stage": {
             "type": "string",
-            "title": "Id"
+            "enum": [
+              "replay",
+              "review"
+            ],
+            "title": "Stage"
           },
-          "status": {
+          "code": {
             "type": "string",
-            "const": "complete",
-            "title": "Status"
+            "title": "Code"
           },
-          "schemaVersion": {
+          "message": {
             "type": "string",
-            "const": "v1",
-            "title": "Schemaversion",
-            "default": "v1"
-          },
-          "source": {
-            "type": "string",
-            "title": "Source"
-          },
-          "createdAt": {
-            "type": "string",
-            "title": "Createdat"
-          },
-          "evaluator": {
-            "$ref": "#/components/schemas/EvaluatorInfo"
-          },
-          "players": {
-            "items": {
-              "$ref": "#/components/schemas/PlayerInfo"
-            },
-            "type": "array",
-            "title": "Players"
-          },
-          "replay": {
-            "$ref": "#/components/schemas/ReplayInfo"
-          },
-          "openingReview": {
-            "items": {
-              "$ref": "#/components/schemas/PlacementReview"
-            },
-            "type": "array",
-            "title": "Openingreview"
-          },
-          "elapsedSeconds": {
-            "type": "number",
-            "title": "Elapsedseconds"
+            "title": "Message"
           }
         },
         "type": "object",
         "required": [
-          "id",
-          "status",
-          "source",
-          "createdAt",
-          "evaluator",
-          "players",
-          "replay",
-          "openingReview",
-          "elapsedSeconds"
+          "stage",
+          "code",
+          "message"
         ],
-        "title": "Review"
+        "title": "StageError"
       },
       "ValidationError": {
         "properties": {
@@ -691,6 +1585,47 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VertexInfo": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "x",
+          "y"
+        ],
+        "title": "VertexInfo"
+      },
+      "WinModelInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "WinModelInfo"
       }
     }
   }

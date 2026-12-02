@@ -7,6 +7,6 @@ from .main import create_app
 
 path = sys.argv[1] if len(sys.argv) > 1 else "docs/openapi.json"
 with open(path, "w", encoding="utf-8") as f:
-    json.dump(create_app().openapi(), f, indent=2)
+    json.dump(create_app(data_dir="").openapi(), f, indent=2)
     f.write("\n")
 print("wrote", path)

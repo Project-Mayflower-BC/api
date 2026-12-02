@@ -1,0 +1,40 @@
+{
+  "features": [
+    "vp",
+    "vp_squared",
+    "production",
+    "variety",
+    "cards",
+    "dev_cards",
+    "knights",
+    "road",
+    "harbors"
+  ],
+  "weights": [
+    0.05494,
+    0.27489,
+    0.71405,
+    0.20786,
+    0.17044,
+    0.71759,
+    0.18069,
+    0.61423,
+    -0.20782
+  ],
+  "fittedOn": {
+    "games": 300,
+    "positions": 88101,
+    "bots": "RandomBot x4, trading on",
+    "seed": 1000
+  },
+  "heldOut": {
+    "logLoss": 1.0846,
+    "brier": 0.5999,
+    "leaderWins": 0.5274
+  },
+  "baseline25": {
+    "logLoss": 1.3863,
+    "brier": 0.75,
+    "leaderWins": 0.2639
+  }
+}

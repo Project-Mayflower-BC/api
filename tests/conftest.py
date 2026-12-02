@@ -32,4 +32,5 @@ def fake_game():
 
 @pytest.fixture()
 def client(tmp_path):
-    return TestClient(create_app(data_dir=str(tmp_path / "reviews"), max_upload_mb=20))
+    """Jobs run inline: the upload returns once the match is complete."""
+    return TestClient(create_app(data_dir=str(tmp_path / "data"), max_upload_mb=20, inline_jobs=True))
